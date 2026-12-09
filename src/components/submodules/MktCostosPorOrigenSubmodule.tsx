@@ -1,5 +1,6 @@
 // src/components/submodules/MktCostosPorOrigenSubmodule.tsx
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { Loader2, AlertCircle, TrendingUp, TrendingDown, Minus, Download, ChevronDown, Bot, User, Send, HelpCircle, X } from 'lucide-react';
 import { Chart, registerables } from 'chart.js';
@@ -129,13 +130,21 @@ export default function MktCostosPorOrigenSubmodule({ userEmail }: Props) {
     }
   }, [mesesDisponibles]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const mesesSeleccionadosOrdenados = useMemo(() => [...mesesSeleccionados].sort(), [mesesSeleccionados]);
+  // Filtro sin nada tildado = todos (navegación normal: siempre se muestra algo).
+  const mesesSeleccionadosOrdenados = useMemo(
+    () => [...(mesesSeleccionados.length > 0 ? mesesSeleccionados : mesesDisponibles)].sort(),
+    [mesesSeleccionados, mesesDisponibles]
+  );
+  const origenesEfectivos = useMemo(
+    () => (origenesSeleccionados.length > 0 ? origenesSeleccionados : origenesKeysDisponibles),
+    [origenesSeleccionados, origenesKeysDisponibles]
+  );
 
   const rowsFiltrados = useMemo(() => {
-    const seleccionOrigen = new Set(origenesSeleccionados);
+    const seleccionOrigen = new Set(origenesEfectivos);
     const seleccionMeses = new Set(mesesSeleccionadosOrdenados.map(m => `${m}-01`));
     return rowsPais.filter(r => seleccionMeses.has(r.mes) && seleccionOrigen.has(origenKey(r.pais, r.origen)));
-  }, [rowsPais, mesesSeleccionadosOrdenados, origenesSeleccionados]);
+  }, [rowsPais, mesesSeleccionadosOrdenados, origenesEfectivos]);
 
   const kpis = useMemo(() => aggregateKpis(rowsFiltrados), [rowsFiltrados]);
 
@@ -147,9 +156,9 @@ export default function MktCostosPorOrigenSubmodule({ userEmail }: Props) {
     const n = mesesSeleccionadosOrdenados.length;
     const earliest = `${mesesSeleccionadosOrdenados[0]}-01`;
     const prevMeses = new Set(generarRangoMeses(mesesAtras(earliest, n), n));
-    const seleccionOrigen = new Set(origenesSeleccionados);
+    const seleccionOrigen = new Set(origenesEfectivos);
     return rowsPais.filter(r => prevMeses.has(r.mes) && seleccionOrigen.has(origenKey(r.pais, r.origen)));
-  }, [rowsPais, mesesSeleccionadosOrdenados, origenesSeleccionados]);
+  }, [rowsPais, mesesSeleccionadosOrdenados, origenesEfectivos]);
 
   const kpisAnterior = useMemo(() => aggregateKpis(rowsPeriodoAnterior), [rowsPeriodoAnterior]);
 
@@ -249,8 +258,8 @@ export default function MktCostosPorOrigenSubmodule({ userEmail }: Props) {
   // ── Datos para gráficos ──────────────────────────────────────────────────────
 
   const origenesEnSeleccion = useMemo(
-    () => origenesDisponibles.filter(o => origenesSeleccionados.includes(origenKey(o.pais, o.origen))),
-    [origenesDisponibles, origenesSeleccionados]
+    () => origenesDisponibles.filter(o => origenesEfectivos.includes(origenKey(o.pais, o.origen))),
+    [origenesDisponibles, origenesEfectivos]
   );
 
   const mesesOrdenados = useMemo(
@@ -659,12 +668,41 @@ function MesJerarquicoFilter({ arbol, seleccionados, onChange }: {
   const [open, setOpen] = useState(false);
   const [expandidos, setExpandidos] = useState<Set<string>>(new Set());
   const ref = useRef<HTMLDivElement>(null);
+  const botonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const onClickOutside = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const onClickOutside = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (ref.current?.contains(t) || panelRef.current?.contains(t)) return;
+      setOpen(false);
+    };
     document.addEventListener('mousedown', onClickOutside);
     return () => document.removeEventListener('mousedown', onClickOutside);
+  }, [open]);
+
+  // El desplegable va en un portal sobre <body> con posición fija: si quedara dentro
+  // del submódulo (que tiene overflow-auto) se recortaría contra el borde de esa caja
+  // y obligaría a scrollear adentro de una ventanita. Se reubica al scrollear o
+  // redimensionar; si abajo no hay lugar suficiente, se abre hacia arriba.
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) { setPos(null); return; }
+    const ubicar = () => {
+      const r = botonRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const margen = 12;
+      const abajo = window.innerHeight - r.bottom - margen;
+      const arriba = r.top - margen;
+      const left = Math.max(margen, Math.min(r.left, window.innerWidth - 220 - margen));
+      if (abajo >= 260 || abajo >= arriba) setPos({ left, top: r.bottom + 4, maxHeight: Math.min(448, abajo) });
+      else setPos({ left, bottom: window.innerHeight - r.top + 4, maxHeight: Math.min(448, arriba) });
+    };
+    ubicar();
+    window.addEventListener('resize', ubicar);
+    window.addEventListener('scroll', ubicar, true);
+    return () => { window.removeEventListener('resize', ubicar); window.removeEventListener('scroll', ubicar, true); };
   }, [open]);
 
   // Por default mostramos todos los años expandidos — el rango de datos es chico
@@ -695,21 +733,53 @@ function MesJerarquicoFilter({ arbol, seleccionados, onChange }: {
     });
   };
 
+  // Teclado: flechas mueven el foco entre los checks del desplegable (sin que el
+  // navegador scrollee la página), Escape lo cierra y devuelve el foco al botón.
+  const onPanelKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setOpen(false);
+      botonRef.current?.focus();
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+    e.preventDefault();
+    const checks = Array.from(panelRef.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? []);
+    if (checks.length === 0) return;
+    const actual = checks.indexOf(document.activeElement as HTMLInputElement);
+    const siguiente = e.key === 'Home' ? 0
+      : e.key === 'End' ? checks.length - 1
+      : e.key === 'ArrowDown' ? Math.min(actual + 1, checks.length - 1)
+      : Math.max(actual - 1, 0);
+    checks[siguiente].focus({ preventScroll: true });
+    checks[siguiente].scrollIntoView({ block: 'nearest' });
+  };
+  const onBotonKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setOpen(true);
+      requestAnimationFrame(() => panelRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus({ preventScroll: true }));
+    }
+  };
+
   const resumen = todosLosMeses.length === 0 ? '— sin datos —'
-    : todosTildados ? 'Todos'
+    : todosTildados || seleccionados.length === 0 ? 'Todos'
     : seleccionados.length === 1 ? fmtMes(`${seleccionados[0]}-01`)
     : `${seleccionados.length} meses`;
 
   return (
     <div ref={ref} className="relative flex flex-col gap-1">
       <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">Meses</span>
-      <button type="button" onClick={() => setOpen(o => !o)}
+      <button ref={botonRef} type="button" onClick={() => setOpen(o => !o)} onKeyDown={onBotonKeyDown}
+        aria-haspopup="true" aria-expanded={open}
         className={`flex items-center justify-between gap-2 bg-slate-800 border rounded-lg px-2 py-1.5 text-xs min-w-[150px] focus:outline-none transition-colors ${open ? 'border-indigo-500' : 'border-slate-700 hover:border-slate-600'}`}>
         <span className="truncate text-zinc-50">{resumen}</span>
         <ChevronDown className={`w-3 h-3 text-zinc-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && (
-        <div className="absolute z-30 top-full mt-1 left-0 min-w-[200px] bg-slate-800 border border-slate-700 rounded-lg shadow-xl max-h-72 overflow-y-auto p-2">
+      {open && pos && createPortal(
+        <div ref={panelRef} onKeyDown={onPanelKeyDown}
+          style={{ position: 'fixed', left: pos.left, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight }}
+          className="z-[100] min-w-[200px] bg-slate-800 border border-slate-700 rounded-lg shadow-xl overflow-y-auto overscroll-contain p-2">
           <label className="flex items-center gap-2 px-2 py-1.5 border-b border-slate-700 mb-1 cursor-pointer">
             <input type="checkbox" checked={todosTildados} onChange={toggleTodos} className="accent-indigo-500 w-3.5 h-3.5" />
             <span className="text-xs font-bold text-zinc-300">Todos</span>
@@ -746,7 +816,8 @@ function MesJerarquicoFilter({ arbol, seleccionados, onChange }: {
               </div>
             );
           })}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
