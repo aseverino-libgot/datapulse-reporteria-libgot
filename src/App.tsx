@@ -16,15 +16,39 @@ import { TermsModal } from './components/TermsModal';
 import { FeatureRequestModal } from './components/FeatureRequestModal';
 import { fetchSalesData, fetchServicesData, fetchCollectionsData, fetchMarketingData, fetchCeluAhoraData } from './services/api';
 import { updateExchangeRates, EXCHANGE_RATES } from './constants';
+import { modules, canAccessModule, filterSubmodules, pathFor, resolvePath, DISABLED_SUBMODULES } from './modules';
 import type { SavedReport, ReportFilters } from './types';
 import PageLoader from './components/PageLoader';
 import ThemeToggle from './components/ThemeToggle';
 
 type View = 'landing' | 'dashboard';
 
+// Título del encabezado de cada módulo API (movido sin cambios desde handleSelectModule).
+function getApiModuleTitle(id: string): string {
+  let title = '';
+  switch (id) {
+    case 'consultas': title = 'DataChat'; break;
+    case 'sales': title = 'Módulo de Ventas'; break;
+    case 'collections': title = 'Módulo de Cobranzas'; break;
+    case 'risks': title = 'Módulo de Riesgos'; break;
+    case 'bi':    title = 'Business Intelligence'; break;
+    case 'marketing': title = 'Módulo de Marketing'; break;
+    case 'celu_ahora': title = 'Módulo de Celu-Ahora'; break;
+    case 'finance': title = 'Módulo de Finanzas'; break;
+    case 'callcenter': title = 'Módulo de Callcenter'; break;
+    case 'legal': title = 'Módulo de Legales'; break;
+    case 'board': title = 'Módulo de Directorio'; break;
+    case 'product': title = 'Módulo de Producto'; break;
+    case 'administration': title = 'Módulo de Administración'; break;
+    case 'services': title = 'Módulo de Servicios'; break;
+  }
+  return title;
+}
+
 export default function App() {
   const [currentView, setCurrentView] = useState<View>('landing');
   const [activeModule, setActiveModule] = useState<any>(null);
+  const [activeSubmoduleId, setActiveSubmoduleId] = useState<string | null>(null);
   const [moduleData, setModuleData] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [isTermsOpen, setIsTermsOpen] = useState(false);
@@ -169,26 +193,11 @@ export default function App() {
       }
     };
 
-    const handlePopState = (event: PopStateEvent) => {
-      console.log('[App] PopState detected:', event.state);
-      if (event.state?.view === 'dashboard') {
-        setCurrentView('dashboard');
-        window.scrollTo({ top: 0, behavior: 'instant' });
-      } else {
-        setCurrentView('landing');
-        setActiveModule(null);
-        setModuleData([]);
-        window.scrollTo({ top: 0, behavior: 'instant' });
-      }
-    };
-
     window.addEventListener('message', handleMessage);
-    window.addEventListener('popstate', handlePopState);
     
     return () => {
       isMounted.current = false;
       window.removeEventListener('message', handleMessage);
-      window.removeEventListener('popstate', handlePopState);
     };
   }, [checkAuth]);
 
@@ -309,12 +318,143 @@ export default function App() {
     }
   }, [activeModule, loadSheetData]);
 
+  // ── Links directos (spec: docs/superpowers/specs/2026-12-09-links-directos.md) ──
+  // La URL manda: se decide siempre por location.pathname, nunca por history.state.
+
+  // Cambia la URL conservando location.search (p. ej. ?test_email= en desarrollo).
+  const navigate = (path: string, replace = false) => {
+    const url = path + window.location.search;
+    if (replace) {
+      window.history.replaceState({ route: true }, '', url);
+    } else if (url !== window.location.pathname + window.location.search) {
+      window.history.pushState({ route: true }, '', url);
+    }
+  };
+
+  const goHome = () => {
+    setCurrentView('landing');
+    setActiveModule(null);
+    setActiveSubmoduleId(null);
+    setModuleData([]);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const openApiModule = (id: string, subId: string | null, submodules: any[], reportToLoad?: any) => {
+    setInitialReport(reportToLoad || null);
+    setModuleData([]);
+    setActiveModule({ id, title: getApiModuleTitle(id), type: 'api', submodules });
+    setActiveSubmoduleId(subId);
+    setCurrentView('dashboard');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const handleSelectSubmodule = (subId: string | null) => {
+    setActiveSubmoduleId(subId);
+    navigate(pathFor(activeModule?.id, subId));
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  // Lo que muestra la app ahora: 'home', 'manual' (archivo o Sheet) o 'modulo/submodulo'.
+  const routeKey = currentView === 'landing'
+    ? 'home'
+    : activeModule?.type === 'api' ? `${activeModule.id}/${activeSubmoduleId ?? ''}` : 'manual';
+
+  // Aplica la URL actual. Es idempotente: si la app ya muestra esa ruta no toca nada, así los
+  // pushState({modal:true}) de LandingPage (misma URL) no interfieren. replaceState solo en errores.
+  const applyLocation = () => {
+    if (!authStatus || authStatus.isGuest) return;
+    const pathname = window.location.pathname;
+    const r = resolvePath(pathname);
+    const showHome = () => {
+      if (routeKeyRef.current !== 'home') goHome();
+    };
+
+    if (r.kind === 'home') return showHome();
+    if (r.kind === 'notFound') {
+      showError(`La dirección ${pathname} no existe.`);
+      navigate(pathFor(null), true);
+      return showHome();
+    }
+
+    const mod = r.module;
+    if (!canAccessModule(authStatus, mod.id)) {
+      showError(`No tenés acceso a ${mod.title}. Pedí el permiso al administrador.`);
+      navigate(pathFor(null), true);
+      return showHome();
+    }
+
+    const allowedSubs = filterSubmodules(authStatus, mod);
+    let subId: string | null = null;
+    if (r.kind === 'subNotFound') {
+      showError(`La dirección ${pathname} no existe en ${mod.title}.`);
+      navigate(pathFor(mod.id), true);
+    } else if (r.submodule) {
+      const sub = r.submodule;
+      if (!allowedSubs.some((s: any) => s.id === sub.id)) {
+        showError(`No tenés acceso a ${mod.title} › ${sub.title}. Pedí el permiso al administrador.`);
+        navigate(pathFor(mod.id), true);
+      } else if (DISABLED_SUBMODULES.includes(sub.id)) {
+        showError(`${mod.title} › ${sub.title} todavía no está disponible.`);
+        navigate(pathFor(mod.id), true);
+      } else {
+        subId = sub.id;
+      }
+    }
+
+    if (routeKeyRef.current === `${mod.id}/${subId ?? ''}`) return;
+    // Mismo módulo ya abierto: solo cambia el submódulo, sin reiniciar el dashboard.
+    if (activeModule?.type === 'api' && activeModule.id === mod.id &&
+        (subId === null || activeModule.submodules?.some((s: any) => s.id === subId))) {
+      setActiveSubmoduleId(subId);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+    openApiModule(mod.id, subId, allowedSubs);
+  };
+
+  // Refs con la ruta actual y la última versión de applyLocation, para que el listener
+  // de popstate (registrado una sola vez) compare contra lo que se ve ahora.
+  const routeKeyRef = useRef('home');
+  const applyLocationRef = useRef(applyLocation);
+  useEffect(() => {
+    routeKeyRef.current = routeKey;
+    applyLocationRef.current = applyLocation;
+  });
+
+  // Atrás/Adelante: se vuelve a leer la URL (nunca event.state).
+  useEffect(() => {
+    const onPopState = () => applyLocationRef.current();
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // F5 o link pegado: la ruta de la URL se aplica UNA vez por identidad, cuando llega.
+  // checkAuth puede volver a correr con el usuario adentro (StrictMode en desarrollo o un
+  // IAP_AUTH_SUCCESS tardío); en ese caso no se toca lo que está viendo (archivo, Sheet o módulo).
+  const routeAppliedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!authStatus || authStatus.isGuest) return;
+    if (routeAppliedForRef.current === authStatus.email) return;
+    routeAppliedForRef.current = authStatus.email;
+    applyLocationRef.current();
+  }, [authStatus]);
+
+  // Título de la pestaña: DataPulse · Módulo › Submódulo
+  useEffect(() => {
+    const mod = currentView === 'dashboard' && activeModule?.type === 'api'
+      ? modules.find(m => m.id === activeModule.id)
+      : undefined;
+    const sub = mod?.submodules?.find(s => s.id === activeSubmoduleId);
+    document.title = mod ? `DataPulse · ${mod.title}${sub ? ` › ${sub.title}` : ''}` : 'DataPulse Libgot';
+  }, [currentView, activeModule, activeSubmoduleId]);
+
   const handleSelectModule = async (id: string, type: 'api' | 'file' | 'sheet', file?: File, sheetUrl?: string, reportToLoad?: any, submodules?: any[]) => {
     // Helper to finalize module selection
     const finalizeSelection = (data: any[], moduleInfo: any) => {
       setInitialReport(reportToLoad || null);
       setModuleData(data);
       setActiveModule(moduleInfo);
+      setActiveSubmoduleId(null);
       setCurrentView('dashboard');
       window.history.pushState({ view: 'dashboard' }, '');
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -421,26 +561,9 @@ export default function App() {
       return;
     }
 
-    // API Modules - Fast entry
-    let title = '';
-    switch (id) {
-      case 'consultas': title = 'DataChat'; break;
-      case 'sales': title = 'Módulo de Ventas'; break;
-      case 'collections': title = 'Módulo de Cobranzas'; break;
-      case 'risks': title = 'Módulo de Riesgos'; break;
-      case 'bi':    title = 'Business Intelligence'; break;
-      case 'marketing': title = 'Módulo de Marketing'; break;
-      case 'celu_ahora': title = 'Módulo de Celu-Ahora'; break;
-      case 'finance': title = 'Módulo de Finanzas'; break;
-      case 'callcenter': title = 'Módulo de Callcenter'; break;
-      case 'legal': title = 'Módulo de Legales'; break;
-      case 'board': title = 'Módulo de Directorio'; break;
-      case 'product': title = 'Módulo de Producto'; break;
-      case 'administration': title = 'Módulo de Administración'; break;
-      case 'services': title = 'Módulo de Servicios'; break;
-    }
-    
-    finalizeSelection([], { id, title, type: 'api', submodules: submodules || [] });
+    // API Modules - Fast entry: cada módulo tiene su ruta (links directos)
+    openApiModule(id, null, submodules || [], reportToLoad);
+    navigate(pathFor(id));
   };
 
   const handleFetchData = async (id: string, fecha_desde: string, fecha_hasta: string) => {
@@ -538,6 +661,7 @@ export default function App() {
             transition={{ duration: 0.3 }}
           >
             <DashboardView
+              key={activeModule?.id}
               title={activeModule?.title}
               moduleId={activeModule?.id}
               moduleType={activeModule?.type}
@@ -545,7 +669,7 @@ export default function App() {
               sheetsList={activeModule?.sheets}
               onSwitchSheet={handleSwitchSheet}
               data={moduleData}
-              onBack={() => { setCurrentView('landing'); setActiveModule(null); setModuleData([]); window.scrollTo({ top: 0, behavior: 'instant' }); }}
+              onBack={() => { goHome(); navigate(pathFor(null)); }}
               loading={loading}
               onFetchData={handleFetchData}
               onOpenTerms={() => setIsTermsOpen(true)}
@@ -556,6 +680,8 @@ export default function App() {
               userEmail={authStatus?.email}
               initialReport={initialReport}
               submodules={activeModule?.submodules || []}
+              activeSubmoduleId={activeSubmoduleId}
+              onSelectSubmodule={handleSelectSubmodule}
             />
           </motion.div>
         )}
