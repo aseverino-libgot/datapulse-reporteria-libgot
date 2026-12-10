@@ -1,6 +1,6 @@
 # Links directos a módulos y submódulos
 
-**Fecha:** 2026-12-09 · **Rama:** `feature/links-directos` · **Versión:** 1.1.0 → 1.2.0
+**Fecha:** 2026-12-09 · **Rama:** `feature/links-directos` · **Versión:** 1.1.1 → 1.2.0
 
 ## Objetivo
 
@@ -78,10 +78,11 @@ En la portada, Atrás sobre un modal resuelve `/` = portada: App no hace nada y 
 |---|---|---|
 | 0 | este spec | solo documentación |
 | 1 | `src/modules.ts` (nuevo) | Array `modules` movido (cada `title` idéntico carácter por carácter, incluida la raya U+2013 de "Cartera ARG – Fideicomiso") + `slug`. También `DISABLED_SUBMODULES`, `canAccessModule`, `filterSubmodules` (copiados literal), `pathFor` y `resolvePath` |
-| 2 | `LandingPage.tsx` | Solo mover e importar: ≈ 3 líneas agregadas y 318 quitadas, sin cambio de comportamiento |
-| 3 | `DashboardView.tsx` | Submódulo controlado por props: `activeSubmoduleId` y `onSelectSubmodule` |
+| 2 | `LandingPage.tsx` | Solo mover e importar: 3 líneas agregadas y 319 quitadas (incluye la línea en blanco que seguía al array), sin cambio de comportamiento |
+| 3 | `DashboardView.tsx` | Submódulo controlado por props: `activeSubmoduleId` y `onSelectSubmodule`, opcionales hasta el 4b (si no llegaban, se usaba el estado interno de siempre) |
 | 4 | `App.tsx` | `navigate`, `applyLocation`, `popstate` por ruta, `key` en `DashboardView`, `document.title` |
-| 5 | `package.json` | `version` 1.1.0 → 1.2.0 (minor). `package-lock.json` no se toca |
+| 4b | `DashboardView.tsx` | `activeSubmoduleId` y `onSelectSubmodule` pasan a ser obligatorias; se borra el estado interno de respaldo (`localSubmodule`) y la bifurcación de `selectSubmodule` |
+| 5 | `package.json` | `version` 1.1.1 → 1.2.0 (minor). `package-lock.json` no se toca |
 
 No se tocan `server.ts`, `server/`, `vite.config.ts` ni `.env`.
 
