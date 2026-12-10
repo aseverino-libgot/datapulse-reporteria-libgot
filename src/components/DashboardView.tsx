@@ -882,20 +882,17 @@ export default function DashboardView({
   submodules = [],
   activeSubmoduleId,
   onSelectSubmodule
-}: any) {
+}: {
+  // Submódulo activo: lo controla App (links directos). null = ninguno.
+  activeSubmoduleId: string | null;
+  onSelectSubmodule: (id: string | null) => void;
+  [prop: string]: any;
+}) {
   const chartUi = useChartTheme().ui;
   const [activeTab, setActiveTab] = useState<'overview' | 'data'>('overview');
-  // Submódulo activo: si App pasa activeSubmoduleId (links directos), manda App;
-  // si no llega (undefined), se usa el estado interno de siempre.
-  const [localSubmodule, setLocalSubmodule] = useState<any>(null);
-  const isSubmoduleControlled = activeSubmoduleId !== undefined;
-  const activeSubmodule = isSubmoduleControlled
-    ? submodules.find((s: any) => s.id === activeSubmoduleId) ?? null
-    : localSubmodule;
-  const selectSubmodule = (sub: any | null) => {
-    if (isSubmoduleControlled) onSelectSubmodule?.(sub ? sub.id : null);
-    else setLocalSubmodule(sub);
-  };
+  // El submódulo activo sale del id que pasa App (y que App guarda en la URL).
+  const activeSubmodule = submodules.find((s: any) => s.id === activeSubmoduleId) ?? null;
+  const selectSubmodule = (sub: any | null) => onSelectSubmodule(sub ? sub.id : null);
   const [sales, setSales] = useState<any[]>(data || []);
   const [loading, setLoading] = useState(initialLoading);
   const [insights, setInsights] = useState<any>(null);
