@@ -58,6 +58,7 @@ import PageLoader from './PageLoader';
 import VersionBadge from './VersionBadge';
 import ThemeToggle from './ThemeToggle';
 import { useChartTheme } from '../chartTheme';
+import { DISABLED_SUBMODULES } from '../modules';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -878,11 +879,20 @@ export default function DashboardView({
   onSaveReport,
   userEmail,
   initialReport,
-  submodules = []
-}: any) {
+  submodules = [],
+  activeSubmoduleId,
+  onSelectSubmodule
+}: {
+  // Submódulo activo: lo controla App (links directos). null = ninguno.
+  activeSubmoduleId: string | null;
+  onSelectSubmodule: (id: string | null) => void;
+  [prop: string]: any;
+}) {
   const chartUi = useChartTheme().ui;
   const [activeTab, setActiveTab] = useState<'overview' | 'data'>('overview');
-  const [activeSubmodule, setActiveSubmodule] = useState<any>(null);
+  // El submódulo activo sale del id que pasa App (y que App guarda en la URL).
+  const activeSubmodule = submodules.find((s: any) => s.id === activeSubmoduleId) ?? null;
+  const selectSubmodule = (sub: any | null) => onSelectSubmodule(sub ? sub.id : null);
   const [sales, setSales] = useState<any[]>(data || []);
   const [loading, setLoading] = useState(initialLoading);
   const [insights, setInsights] = useState<any>(null);
@@ -1346,7 +1356,7 @@ export default function DashboardView({
         {/* Fila 1: título */}
         <div className="max-w-7xl mx-auto flex items-center gap-3 pt-3 pb-2">
           <button
-            onClick={activeSubmodule ? () => setActiveSubmodule(null) : onBack}
+            onClick={activeSubmodule ? () => selectSubmodule(null) : onBack}
             className="p-1.5 hover:bg-slate-800 rounded-lg text-zinc-500 transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -1654,14 +1664,14 @@ export default function DashboardView({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {submodules.map((sub: any, idx: number) => {
                   const isLive = ['uif', 'ri-experian', 'buscador-pagos', 'ri-bcra-tasas', 'cartera-fideicomiso-arg', 'ri-asistente', 'ri-carrera-scores', 'bi-documentacion', 'bi-obsidian', 'admin-gastos', 'marketing-kpis', 'marketing-comunicaciones', 'marketing-costos-origen', 'operadores-ventas', 'flujo-financiero', 'catalogo-productos', 'board-conversion-renovadores', 'callcenter-upgrade-oferta', 'callcenter-aging-ofertas'].includes(sub.id);
-                  const isDisabled = ['ri-analitico', 'bi-tools', 'marketing-estrategia'].includes(sub.id);
+                  const isDisabled = DISABLED_SUBMODULES.includes(sub.id);
                   return (
                     <motion.button
                       key={sub.id}
                       initial={{ opacity: 0, y: 16 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: idx * 0.07 }}
-                      onClick={() => !isDisabled && setActiveSubmodule(sub)}
+                      onClick={() => !isDisabled && selectSubmodule(sub)}
                       disabled={isDisabled}
                       className={`group flex flex-col items-start gap-3 p-5 rounded-2xl text-left transition-all shadow-sm hover:shadow-md border ${
                         isDisabled
