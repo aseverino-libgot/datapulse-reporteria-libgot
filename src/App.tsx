@@ -393,6 +393,10 @@ export default function App() {
       if (!allowedSubs.some((s: any) => s.id === sub.id)) {
         showError(`No tenés acceso a ${mod.title} › ${sub.title}. Pedí el permiso al administrador.`);
         navigate(pathFor(mod.id), true);
+      } else if (sub.externalUrl) {
+        // Link externo: no tiene pantalla propia y sin un clic el navegador bloquea la pestaña nueva.
+        // Se muestra la grilla del módulo, donde está la tarjeta que abre el link.
+        navigate(pathFor(mod.id), true);
       } else if (DISABLED_SUBMODULES.includes(sub.id)) {
         showError(`${mod.title} › ${sub.title} todavía no está disponible.`);
         navigate(pathFor(mod.id), true);

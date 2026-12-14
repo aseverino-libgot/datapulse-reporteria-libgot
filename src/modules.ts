@@ -29,6 +29,8 @@ export interface AppSubmodule {
   title: string;
   description: string;
   color: string;
+  /** Link externo: la tarjeta abre esta URL en una pestaña nueva y el submódulo no tiene pantalla propia. */
+  externalUrl?: string;
 }
 
 export interface AppModule {
@@ -373,6 +375,14 @@ export const modules: AppModule[] = [
         title: 'Pago a Proveedores',
         description: 'Análisis de facturas y pagos a proveedores con IA. Clasificación por cuenta contable, proveedor y país.',
         color: 'bg-zinc-800'
+      },
+      {
+        id: 'admin-portal-proveedores',
+        slug: 'portal-proveedores',
+        title: 'Portal de Proveedores',
+        description: 'Portal externo de gestión de proveedores (se abre en una pestaña nueva).',
+        color: 'bg-zinc-800',
+        externalUrl: 'https://script.google.com/a/macros/libgot.com/s/AKfycbzqdgHmbGXUaygDMOnLUlLqTRG2fgSCJIFN7u9cenzxYK5rJzqRLgtVNc9m8Appvx6k/exec'
       }
     ]
   }
