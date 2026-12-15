@@ -11,7 +11,7 @@ import {
   ChevronRight, AlertCircle, Sparkles, User, Bot,
   Download, Filter, X, ArrowLeft, Database, ArrowRight,
   ChevronDown, Check, FileUp, Mic, MicOff, Copy, CheckCheck,
-  BookmarkPlus, Bookmark, FolderOpen, Trash2, Activity
+  BookmarkPlus, Bookmark, FolderOpen, Trash2, Activity, ExternalLink
 } from 'lucide-react';
 import { 
   format, 
@@ -1663,8 +1663,55 @@ export default function DashboardView({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {submodules.map((sub: any, idx: number) => {
-                  const isLive = ['uif', 'ri-experian', 'buscador-pagos', 'ri-bcra-tasas', 'cartera-fideicomiso-arg', 'ri-asistente', 'ri-carrera-scores', 'bi-documentacion', 'bi-obsidian', 'admin-gastos', 'marketing-kpis', 'marketing-comunicaciones', 'marketing-costos-origen', 'operadores-ventas', 'flujo-financiero', 'catalogo-productos', 'board-conversion-renovadores', 'callcenter-upgrade-oferta', 'callcenter-aging-ofertas'].includes(sub.id);
+                  // Con externalUrl la tarjeta es un link a una pestaña nueva y cuenta como activa sin estar en la lista.
+                  const isExternal = !!sub.externalUrl;
+                  const isLive = isExternal || ['uif', 'ri-experian', 'buscador-pagos', 'ri-bcra-tasas', 'cartera-fideicomiso-arg', 'ri-asistente', 'ri-carrera-scores', 'bi-documentacion', 'bi-obsidian', 'admin-gastos', 'marketing-kpis', 'marketing-comunicaciones', 'marketing-costos-origen', 'operadores-ventas', 'flujo-financiero', 'catalogo-productos', 'board-conversion-renovadores', 'callcenter-upgrade-oferta', 'callcenter-aging-ofertas'].includes(sub.id);
                   const isDisabled = DISABLED_SUBMODULES.includes(sub.id);
+                  const cardClassName = `group flex flex-col items-start gap-3 p-5 rounded-2xl text-left transition-all shadow-sm hover:shadow-md border ${
+                    isDisabled
+                      ? 'bg-slate-900/50 border-slate-800 opacity-50 cursor-not-allowed'
+                      : isLive
+                      ? 'bg-blue-950/40 hover:bg-blue-900/40 border-blue-700/50 hover:border-blue-500'
+                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700 hover:border-zinc-500'
+                  }`;
+                  const CardIcon = isExternal ? ExternalLink : ChevronRight;
+                  const cardContent = (
+                    <>
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors border ${
+                        isDisabled
+                          ? 'bg-zinc-900 border-zinc-800'
+                          : isLive
+                          ? 'bg-blue-900/60 border-blue-600/50 group-hover:bg-blue-800/60'
+                          : 'bg-zinc-800 border-zinc-700 group-hover:bg-zinc-700'
+                      }`}>
+                        <CardIcon className={`w-5 h-5 transition-colors ${isDisabled ? 'text-zinc-700' : isLive ? 'text-blue-400 group-hover:text-blue-300' : 'text-zinc-400 group-hover:text-zinc-50'}`} />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 mb-1">
+                          <p className={`font-bold text-sm ${isDisabled ? 'text-zinc-600' : 'text-zinc-50'}`}>{sub.title}</p>
+                          {isDisabled && <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-slate-800 text-zinc-600 rounded-md border border-slate-700">Próximamente</span>}
+                          {!isDisabled && isLive && <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-blue-500/20 text-blue-400 rounded-md border border-blue-500/30">{isExternal ? 'Externo' : 'Activo'}</span>}
+                        </div>
+                        <p className="text-zinc-500 text-xs leading-relaxed">{sub.description}</p>
+                      </div>
+                    </>
+                  );
+                  if (isExternal && !isDisabled) {
+                    return (
+                      <motion.a
+                        key={sub.id}
+                        href={sub.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        initial={{ opacity: 0, y: 16 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: idx * 0.07 }}
+                        className={cardClassName}
+                      >
+                        {cardContent}
+                      </motion.a>
+                    );
+                  }
                   return (
                     <motion.button
                       key={sub.id}
@@ -1673,31 +1720,9 @@ export default function DashboardView({
                       transition={{ delay: idx * 0.07 }}
                       onClick={() => !isDisabled && selectSubmodule(sub)}
                       disabled={isDisabled}
-                      className={`group flex flex-col items-start gap-3 p-5 rounded-2xl text-left transition-all shadow-sm hover:shadow-md border ${
-                        isDisabled
-                          ? 'bg-slate-900/50 border-slate-800 opacity-50 cursor-not-allowed'
-                          : isLive
-                          ? 'bg-blue-950/40 hover:bg-blue-900/40 border-blue-700/50 hover:border-blue-500'
-                          : 'bg-slate-900 hover:bg-slate-800 border-slate-700 hover:border-zinc-500'
-                      }`}
+                      className={cardClassName}
                     >
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors border ${
-                        isDisabled
-                          ? 'bg-zinc-900 border-zinc-800'
-                          : isLive
-                          ? 'bg-blue-900/60 border-blue-600/50 group-hover:bg-blue-800/60'
-                          : 'bg-zinc-800 border-zinc-700 group-hover:bg-zinc-700'
-                      }`}>
-                        <ChevronRight className={`w-5 h-5 transition-colors ${isDisabled ? 'text-zinc-700' : isLive ? 'text-blue-400 group-hover:text-blue-300' : 'text-zinc-400 group-hover:text-zinc-50'}`} />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <p className={`font-bold text-sm ${isDisabled ? 'text-zinc-600' : 'text-zinc-50'}`}>{sub.title}</p>
-                          {isDisabled && <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-slate-800 text-zinc-600 rounded-md border border-slate-700">Próximamente</span>}
-                          {!isDisabled && isLive && <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-blue-500/20 text-blue-400 rounded-md border border-blue-500/30">Activo</span>}
-                        </div>
-                        <p className="text-zinc-500 text-xs leading-relaxed">{sub.description}</p>
-                      </div>
+                      {cardContent}
                     </motion.button>
                   );
                 })}
